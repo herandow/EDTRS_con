@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ОПТОГРАФ — журнал проверок зрения</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%91%81%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/fonts.css"
+      onerror="this.onerror=null;this.href='https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&amp;family=Manrope:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap'">
+<script src="vendor/chart.umd.js"
+        onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js'"></script>
+<script src="vendor/exceljs.min.js"
+        onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'"></script>
+<style>
+  :root{
+    --paper:#edf1ee; --panel:#fdfefd; --ink:#152420; --ink-soft:#54655e;
+    --green:#135f4a; --green-deep:#0c3f31; --green-ink:#0f5140;
+    --amber:#e8a41d; --amber-deep:#a97a06;
+    --red:#c0453b; --line:#d3dcd6;
+    --shadow:0 1px 2px rgba(21,36,32,.06),0 6px 18px -8px rgba(21,36,32,.14);
+    /* значения по умолчанию для свойств, которые JS задаёт точечно */
+    --d:0ms;   /* задержка анимации букв */
+    --o:1;     /* целевая прозрачность буквы */
+    --c:#9aa8a1; /* цвет кривой в карточке площади */
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:'Manrope',system-ui,sans-serif; color:var(--ink); font-size:15px; line-height:1.5;
+    background:
+      radial-gradient(circle at 8% 115%, rgba(19,95,74,.07), transparent 42%),
+      repeating-radial-gradient(circle at 108% -12%, rgba(19,95,74,.05) 0 1px, transparent 1px 44px),
+      radial-gradient(rgba(19,95,74,.10) 1px, transparent 1.4px),
+      var(--paper);
+    background-size:auto,auto,26px 26px,auto;
+    min-height:100vh;
+  }
+  ::selection{background:rgba(232,164,29,.4)}
+  button{font-family:inherit; cursor:pointer}
+  input{font-family:inherit}
+  :focus-visible{outline:2px solid var(--amber); outline-offset:2px}
+
+  /* ---------- шапка-мастхед ---------- */
+  .masthead{
+    background:linear-gradient(115deg,#0b3527 0%,#0f5140 55%,#14614b 100%);
+    color:#f4f1e4; position:relative; overflow:hidden;
+    border-bottom:3px solid var(--amber);
+  }
+  .masthead::before{
+    content:''; position:absolute; inset:0; pointer-events:none;
+    background:repeating-radial-gradient(circle at 88% -30%, rgba(244,241,228,.07) 0 1px, transparent 1px 38px);
+  }
+  .mast-inner{max-width:1240px; margin:0 auto; padding:18px 26px 22px; position:relative}
+  .topbar{display:flex; align-items:center; gap:14px; flex-wrap:wrap}
+  .brand{display:flex; align-items:center; gap:12px}
+  .brand svg{width:40px; height:26px; flex:none}
+  .brand-name{font-family:'Oswald',sans-serif; font-weight:700; font-size:26px; letter-spacing:.22em}
+  .brand-sub{font-size:12px; letter-spacing:.08em; color:rgba(244,241,228,.65); text-transform:uppercase}
+  .top-spacer{flex:1}
+  .hchip{
+    display:inline-flex; align-items:center; gap:8px; padding:6px 13px; border-radius:999px;
+    background:rgba(244,241,228,.1); border:1px solid rgba(244,241,228,.22);
+    font-size:13px; font-weight:600; letter-spacing:.03em;
+  }
+  .hchip.mono{font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums}
+  .dot{width:8px; height:8px; border-radius:50%; background:#8b9a93; flex:none}
+  .dot.ok{background:#5ad48a; box-shadow:0 0 0 0 rgba(90,212,138,.5); animation:pulse 2.4s infinite}
+  .dot.bad{background:#ff8b7d}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(90,212,138,.5)} 70%{box-shadow:0 0 0 8px rgba(90,212,138,0)} 100%{box-shadow:0 0 0 0 rgba(90,212,138,0)}}
+  .logout{
+    background:transparent; border:1px solid rgba(244,241,228,.3); color:#f4f1e4;
+    padding:6px 13px; border-radius:999px; font-size:13px; font-weight:600; transition:.2s;
+  }
+  .logout:hover{background:rgba(244,241,228,.14); transform:translateY(-1px)}
+
+  /* строки таблицы Сивцева */
+  .sivtsev{margin-top:20px; display:flex; flex-direction:column; align-items:center; gap:5px; padding-bottom:6px}
+  .srow{display:flex; gap:.55em; font-family:'Oswald',sans-serif; font-weight:600; letter-spacing:.18em}
+  .srow span{opacity:0; filter:blur(9px); animation:focusIn .7s forwards; animation-delay:var(--d,0ms)}
+  @keyframes focusIn{to{opacity:var(--o,1); filter:blur(0); transform:none}}
+
+  /* ---------- рабочая область ---------- */
+  .workspace{
+    max-width:1240px; margin:26px auto 60px; padding:0 26px;
+    display:grid; grid-template-columns:400px minmax(0,1fr); gap:22px; align-items:start;
+  }
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    box-shadow:var(--shadow); padding:22px 22px 24px;
+    opacity:0; transform:translateY(14px); animation:fadeUp .55s forwards;
+  }
+  .panel.d1{animation-delay:.12s}
+  @keyframes fadeUp{to{opacity:1; transform:none}}
+  .ptitle{
+    font-family:'Oswald',sans-serif; font-size:14px; font-weight:600; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--green-ink); display:flex; align-items:center; gap:9px; margin:22px 0 12px;
+  }
+  .ptitle:first-child{margin-top:0}
+  .tick{width:10px; height:10px; background:var(--amber); flex:none; transform:rotate(45deg)}
+
+  label{display:block; font-size:12.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ink-soft); margin-bottom:5px}
+  .field{margin-bottom:14px}
+  input[type=text], input[type=password], input[type=number]{
+    width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px;
+    font-size:15px; background:#fff; transition:border-color .18s, box-shadow .18s;
+  }
+  input[type=number]{font-family:'JetBrains Mono',monospace; font-size:14px}
+  input:focus{outline:none; border-color:var(--green); box-shadow:0 0 0 3px rgba(19,95,74,.14)}
+
+  .btn{
+    border:none; border-radius:9px; padding:11px 18px; font-weight:800; font-size:14.5px;
+    letter-spacing:.02em; transition:transform .16s, box-shadow .16s, background .16s;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .btn:active{transform:translateY(1px) scale(.99)}
+  .btn-primary{background:var(--green); color:#fff; box-shadow:0 3px 10px -3px rgba(19,95,74,.55)}
+  .btn-primary:hover{background:var(--green-deep); transform:translateY(-1px); box-shadow:0 8px 18px -6px rgba(19,95,74,.55)}
+  .btn-amber{background:var(--amber); color:#3a2a02; box-shadow:0 3px 10px -3px rgba(169,122,6,.55)}
+  .btn-amber:hover{background:#f2b23c; transform:translateY(-1px)}
+  .btn-ghost{background:transparent; border:1.5px solid var(--line); color:var(--ink-soft)}
+  .btn-ghost:hover{border-color:var(--green); color:var(--green); transform:translateY(-1px)}
+  .btn:disabled{opacity:.55; pointer-events:none}
+  .btn.wide{width:100%}
+
+  /* кривые */
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px}
+  .curve-chip{
+    display:inline-flex; align-items:center; gap:8px; padding:7px 11px; border-radius:999px;
+    border:1.5px solid var(--line); background:#fff; font-size:13.5px; font-weight:700;
+    transition:.18s; user-select:none; cursor:pointer;
+  }
+  .curve-chip:hover{transform:translateY(-1px); box-shadow:var(--shadow)}
+  .curve-chip.active{border-color:var(--green); background:rgba(19,95,74,.07)}
+  .curve-chip .cdot{width:11px; height:11px; border-radius:50%; flex:none}
+  .curve-chip .cdel{color:#b6c0ba; font-size:12px; padding:0 1px; transition:.15s}
+  .curve-chip .cdel:hover{color:var(--red); transform:scale(1.25)}
+  .curve-chip input.rename{padding:2px 6px; font-size:13px; width:110px; border-radius:5px}
+
+  .points-head{display:flex; align-items:center; gap:9px; margin:4px 0 10px; font-weight:800}
+  .points-head .cdot{width:12px; height:12px; border-radius:50%}
+  .pt-row{display:grid; grid-template-columns:1fr 1fr 30px; gap:8px; margin-bottom:8px; animation:rowIn .3s}
+  @keyframes rowIn{from{opacity:0; transform:translateX(-8px)}}
+  .icon-btn{
+    border:none; background:transparent; color:#aeb9b2; font-size:16px; border-radius:6px; transition:.15s;
+  }
+  .icon-btn:hover{color:var(--red); background:rgba(192,69,59,.1)}
+  .hint{color:var(--ink-soft); font-size:13px}
+  .row-actions{display:flex; gap:10px; margin-top:14px; flex-wrap:wrap}
+
+  /* график */
+  .chart-wrap{position:relative; height:380px; border:1px solid var(--line); border-radius:10px; padding:12px; background:#fff}
+  .chart-empty{
+    position:absolute; inset:0; display:flex; flex-direction:column; gap:6px;
+    align-items:center; justify-content:center; color:var(--ink-soft); pointer-events:none;
+    font-size:14px; transition:opacity .3s; text-align:center; padding:0 20px;
+  }
+  .chart-empty .big{font-family:'Oswald',sans-serif; font-size:20px; letter-spacing:.12em; color:#c2cdc6}
+  .chart-empty.gone{opacity:0}
+  .method{font-size:12.5px; color:var(--ink-soft); margin-top:10px}
+  .method code{font-family:'JetBrains Mono',monospace; background:rgba(19,95,74,.08); padding:1px 6px; border-radius:4px; font-size:11.5px}
+
+  .area-strip{display:flex; flex-wrap:wrap; gap:10px; margin-top:16px}
+  .area-card{
+    flex:1; min-width:150px; border:1px solid var(--line); border-top:3px solid var(--c,#9aa8a1);
+    border-radius:9px; padding:10px 13px; background:#fff; animation:rowIn .35s;
+    transition:transform .18s, box-shadow .18s;
+  }
+  .area-card:hover{transform:translateY(-2px); box-shadow:var(--shadow)}
+  .area-card .nm{font-size:12px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--ink-soft)}
+  .area-card .val{font-family:'JetBrains Mono',monospace; font-size:23px; font-weight:700; color:var(--green-deep); font-variant-numeric:tabular-nums}
+  .area-card .u{font-size:11.5px; color:var(--ink-soft)}
+
+  /* журнал проверок */
+  .tcount{font-family:'JetBrains Mono',monospace; background:var(--green); color:#fff; border-radius:999px; padding:1px 9px; font-size:12.5px; margin-left:4px}
+  .trow{
+    display:grid; grid-template-columns:30px 1fr auto 26px; gap:12px; align-items:center;
+    border:1px solid var(--line); border-radius:9px; padding:10px 13px; margin-bottom:8px;
+    background:#fff; animation:rowIn .35s; transition:.18s;
+  }
+  .trow:hover{border-color:var(--green); transform:translateX(3px)}
+  .tnum{font-family:'Oswald',sans-serif; font-weight:600; font-size:18px; color:var(--amber-deep)}
+  .tinfo b{display:block; font-size:14.5px}
+  .tinfo span{font-size:12.5px; color:var(--ink-soft)}
+  .tarea{font-family:'JetBrains Mono',monospace; font-weight:700; color:var(--green-deep); font-size:14px; white-space:nowrap}
+  .export-bar{display:flex; gap:12px; margin-top:16px; flex-wrap:wrap}
+  .export-bar .btn-amber{flex:1; min-width:260px}
+  .empty-log{color:var(--ink-soft); font-size:13.5px; border:1.5px dashed var(--line); border-radius:9px; padding:18px; text-align:center}
+
+  /* вход */
+  .login{
+    position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center;
+    background:
+      repeating-radial-gradient(circle at 50% 130%, rgba(244,241,228,.05) 0 1px, transparent 1px 52px),
+      linear-gradient(150deg,#0b3527,#0f5140 60%,#156049);
+    transition:opacity .4s, visibility .4s; padding:20px;
+  }
+  .login.hidden{opacity:0; visibility:hidden}
+  .login-card{
+    background:var(--panel); border-radius:14px; padding:38px 38px 34px; width:min(400px,100%);
+    box-shadow:0 30px 80px -20px rgba(0,0,0,.5); text-align:center;
+    animation:fadeUp .5s;
+  }
+  .login-card.shake{animation:shake .45s}
+  @keyframes shake{0%,100%{transform:translateX(0)} 20%{transform:translateX(-9px)} 40%{transform:translateX(8px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(4px)}}
+  .eye-logo{width:110px; margin-bottom:10px}
+  .lid{animation:blink 5.5s infinite}
+  @keyframes blink{0%,91%,100%{transform:translateY(0)} 93.5%,96%{transform:translateY(72px)}}
+  .login-card h1{font-family:'Oswald',sans-serif; font-size:24px; letter-spacing:.2em; color:var(--green-ink); margin-bottom:4px}
+  .login-card p{font-size:13px; color:var(--ink-soft); margin-bottom:20px}
+  .pw-wrap{position:relative; margin-bottom:8px}
+  .pw-wrap input{padding-right:44px; text-align:center; letter-spacing:.25em; font-family:'JetBrains Mono',monospace}
+  .pw-eye{position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; font-size:17px; opacity:.6}
+  .pw-eye:hover{opacity:1}
+  .login-err{color:var(--red); font-size:13px; font-weight:700; min-height:20px; margin-bottom:10px}
+
+  /* тосты */
+  #toasts{position:fixed; right:22px; bottom:22px; z-index:80; display:flex; flex-direction:column; gap:10px}
+  .toast{
+    background:var(--ink); color:#f4f1e4; padding:12px 18px; border-radius:9px; font-size:14px; font-weight:600;
+    border-left:4px solid var(--amber); box-shadow:0 10px 30px -8px rgba(0,0,0,.4);
+    opacity:0; transform:translateY(14px); transition:.3s; max-width:360px; cursor:pointer;
+  }
+  .toast.show{opacity:1; transform:none}
+  .toast.ok{border-left-color:#5ad48a}
+  .toast.error{border-left-color:#ff8b7d}
+
+  @media (max-width:980px){
+    .workspace{grid-template-columns:1fr}
+    .sivtsev{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms !important; transition-duration:.01ms !important}
+  }
+</style>
+</head>
+<body>
+
+<!-- ЭКРАН ВХОДА -->
+<div class="login" id="loginOverlay">
+  <div class="login-card" id="loginCard">
+    <svg class="eye-logo" viewBox="0 0 120 72" aria-hidden="true">
+      <defs><clipPath id="eyeClip"><path d="M8 36 Q60 4 112 36 Q60 68 8 36 Z"/></clipPath></defs>
+      <path d="M8 36 Q60 4 112 36 Q60 68 8 36 Z" fill="#eef4f1" stroke="#0f5140" stroke-width="4"/>
+      <circle cx="60" cy="36" r="16" fill="#1a7a5c"/>
+      <circle cx="60" cy="36" r="7" fill="#0b2e24"/>
+      <circle cx="54" cy="30" r="3" fill="#fff" opacity=".9"/>
+      <g clip-path="url(#eyeClip)"><rect class="lid" x="0" y="-72" width="120" height="72" fill="#0f5140"/></g>
+    </svg>
+    <h1>ОПТОГРАФ</h1>
+    <p>Доступ к системе по паролю</p>
+    <form id="loginForm">
+      <div class="pw-wrap">
+        <input type="password" id="passwordInput" placeholder="••••" autocomplete="current-password" required>
+        <button type="button" class="pw-eye" id="pwToggle" title="Показать пароль">👁</button>
+      </div>
+      <div class="login-err" id="loginError"></div>
+      <button class="btn btn-primary wide" id="loginBtn" type="submit">Войти</button>
+    </form>
+  </div>
+</div>
+
+<!-- ШАПКА -->
+<header class="masthead">
+  <div class="mast-inner">
+    <div class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 120 72" aria-hidden="true"><path d="M8 36 Q60 4 112 36 Q60 68 8 36 Z" fill="none" stroke="#f4f1e4" stroke-width="6"/><circle cx="60" cy="36" r="14" fill="#e8a41d"/></svg>
+        <div>
+          <div class="brand-name">ОПТОГРАФ</div>
+          <div class="brand-sub">журнал проверок зрения · кривые и площади</div>
+        </div>
+      </div>
+      <div class="top-spacer"></div>
+      <span class="hchip mono" id="clock">--:--:--</span>
+      <span class="hchip"><span class="dot" id="serverDot"></span><span id="serverText">сервер…</span></span>
+      <button class="logout" id="logoutBtn" type="button">Выйти</button>
+    </div>
+    <div class="sivtsev" id="sivtsev" aria-hidden="true"></div>
+  </div>
+</header>
+
+<!-- РАБОЧАЯ ОБЛАСТЬ -->
+<main class="workspace">
+
+  <!-- ЛЕВАЯ ПАНЕЛЬ: ввод -->
+  <section class="panel">
+    <h2 class="ptitle"><span class="tick"></span>Данные проверки</h2>
+    <div class="field">
+      <label for="clientName">Имя клиента</label>
+      <input type="text" id="clientName" placeholder="Иванова Анна Сергеевна">
+    </div>
+    <div class="field">
+      <label for="testName">Название проверки</label>
+      <input type="text" id="testName" placeholder="Например: периметрия, тонография…">
+    </div>
+
+    <h2 class="ptitle"><span class="tick"></span>Кривые</h2>
+    <div class="chips" id="curveChips"></div>
+    <div class="row-actions" style="margin:0 0 16px">
+      <button class="btn btn-ghost" id="addCurveBtn" type="button">＋ Новая кривая</button>
+    </div>
+
+    <div class="points-head">
+      <span class="cdot" id="ptDot"></span>
+      <span id="ptName">Точки</span>
+    </div>
+    <div id="pointsBox"></div>
+    <div class="row-actions">
+      <button class="btn btn-ghost" id="addPointBtn" type="button">＋ Добавить точку</button>
+    </div>
+    <p class="hint" style="margin-top:10px">Количество точек не ограничено. Двойной клик по названию кривой — переименовать.</p>
+
+    <div style="margin-top:22px; display:flex; flex-direction:column; gap:10px">
+      <button class="btn btn-primary wide" id="addTestBtn" type="button">Добавить проверку в отчёт ➔</button>
+      <div style="display:flex; gap:10px">
+        <button class="btn btn-ghost" id="demoBtn" type="button" style="flex:1">Пример данных</button>
+        <button class="btn btn-ghost" id="clearAllBtn" type="button" style="flex:1">Очистить всё</button>
+      </div>
+      <p class="hint" id="demoHint">Открыт пример данных — нажмите «Очистить всё» перед реальной проверкой.</p>
+    </div>
+  </section>
+
+  <!-- ПРАВАЯ ПАНЕЛЬ: график и отчёт -->
+  <section class="panel d1">
+    <h2 class="ptitle"><span class="tick"></span>График</h2>
+    <div class="chart-wrap">
+      <canvas id="chartCanvas"></canvas>
+      <div class="chart-empty" id="chartEmpty">
+        <span class="big">НЕТ ДАННЫХ</span>
+        <span>введите точки слева — график построится автоматически</span>
+      </div>
+    </div>
+    <p class="method">Площадь под кривой — метод трапеций: <code>S = Σ (xᵢ₊₁ − xᵢ) · (yᵢ + yᵢ₊₁) / 2</code></p>
+    <div class="area-strip" id="areaStrip"></div>
+
+    <h2 class="ptitle" style="margin-top:26px"><span class="tick"></span>Проверки в отчёте <span class="tcount" id="testCount">0</span></h2>
+    <div id="testLog"><div class="empty-log">Пока пусто. Заполните данные и нажмите «Добавить проверку в отчёт».</div></div>
+
+    <div class="export-bar">
+      <button class="btn btn-amber" id="exportBtn" type="button">⬆ Сформировать Excel и отправить на сервер</button>
+      <button class="btn btn-ghost" id="downloadBtn" type="button">Скачать файл</button>
+    </div>
+  </section>
+</main>
+
+<div id="toasts"></div>
+
+<script>
+(() => {
+'use strict';
+const $  = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+
+let TOKEN = sessionStorage.getItem('zgToken') || null;
+
+/* ================= утилиты ================= */
+const pad = n => String(n).padStart(2,'0');
+const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const fmt = n => Number.isFinite(n) ? n.toLocaleString('ru-RU',{maximumFractionDigits:3}) : '—';
+function nowParts(d = new Date()){
+  return { date:`${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()}`,
+           time:`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` };
+}
+function toast(msg, type='info'){
+  const t = document.createElement('div');
+  t.className = 'toast ' + type; t.textContent = msg;
+  $('#toasts').appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  t.onclick = () => t.remove();
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 320); }, 4500);
+}
+
+/* ================= вход ================= */
+async function tryLogin(pw){
+  const r = await fetch('/api/login', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({password: pw})
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || 'Неверный пароль');
+  return j.token;
+}
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#loginBtn');
+  btn.disabled = true; btn.textContent = 'Проверка…';
+  $('#loginError').textContent = '';
+  try {
+    TOKEN = await tryLogin($('#passwordInput').value);
+    sessionStorage.setItem('zgToken', TOKEN);
+    $('#loginOverlay').classList.add('hidden');
+    toast('Доступ разрешён', 'ok');
+  } catch (err) {
+    $('#loginError').textContent = err.message;
+    const card = $('#loginCard');
+    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Войти';
+  }
+});
+$('#pwToggle').onclick = () => {
+  const i = $('#passwordInput');
+  i.type = i.type === 'password' ? 'text' : 'password';
+};
+$('#logoutBtn').onclick = () => {
+  TOKEN = null; sessionStorage.removeItem('zgToken');
+  $('#passwordInput').value = '';
+  $('#loginOverlay').classList.remove('hidden');
+};
+if (TOKEN) $('#loginOverlay').classList.add('hidden');
+
+/* ================= часы и статус сервера ================= */
+function tickClock(){ $('#clock').textContent = new Date().toLocaleTimeString('ru-RU'); }
+tickClock(); setInterval(tickClock, 1000);
+
+async function pingServer(){
+  try {
+    const r = await fetch('/api/ping');
+    $('#serverDot').className = 'dot ' + (r.ok ? 'ok' : 'bad');
+    $('#serverText').textContent = r.ok ? 'сервер доступен' : 'сервер недоступен';
+  } catch {
+    $('#serverDot').className = 'dot bad';
+    $('#serverText').textContent = 'сервер недоступен';
+  }
+}
+pingServer(); setInterval(pingServer, 30000);
+
+/* ================= строки Сивцева в шапке ================= */
+(function buildSivtsev(){
+  const rows = [['Ш','Б'],['К','Н','М'],['Ы','М','Б','Ш'],['И','Н','Ш','М','Б','К']];
+  const sizes = [46, 32, 22, 15], opac = [.95, .8, .62, .45];
+  const box = $('#sivtsev');
+  rows.forEach((letters, ri) => {
+    const row = document.createElement('div');
+    row.className = 'srow';
+    row.style.fontSize = sizes[ri] + 'px';
+    row.style.setProperty('--o', opac[ri]);
+    letters.forEach((ch, li) => {
+      const s = document.createElement('span');
+      s.textContent = ch;
+      s.style.setProperty('--d', (ri*180 + li*90 + 200) + 'ms');
+      row.appendChild(s);
+    });
+    box.appendChild(row);
+  });
+})();
+
+/* ================= состояние ================= */
+const PALETTE = ['#0f6b4f','#d98e04','#2e6f95','#a04a8f','#c0392b','#5b8c2a','#7b5ea7','#3a8f89'];
+let colorIdx = 0;
+const state = { curves: [], active: null, tests: [] };
+
+const validPts = c => c.points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a,b) => a.x - b.x);
+function areaOf(points){
+  const pts = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a,b) => a.x - b.x);
+  if (pts.length < 2) return 0;
+  let s = 0;
+  for (let i = 1; i < pts.length; i++) s += (pts[i].x - pts[i-1].x) * (pts[i].y + pts[i-1].y) / 2;
+  return s;
+}
+
+/* ================= график (Chart.js) ================= */
+let chart = null;
+function initChart(){
+  if (typeof Chart === 'undefined') { toast('Не загрузилась библиотека Chart.js — выполните npm install или проверьте сеть', 'error'); return; }
+  chart = new Chart($('#chartCanvas'), {
+    type: 'line',
+    data: { datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 450 },
+      interaction: { mode: 'nearest', intersect: false },
+      scales: {
+        x: { type: 'linear', title: { display:true, text:'X', font:{weight:'700'} }, grid:{ color:'rgba(19,54,44,.08)' } },
+        y: { title: { display:true, text:'Y', font:{weight:'700'} }, grid:{ color:'rgba(19,54,44,.08)' } }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => ` ${c.dataset.label}: x=${c.parsed.x}; y=${c.parsed.y}` } }
+      }
+    }
+  });
+}
+function updateChart(){
+  if (chart) {
+    chart.data.datasets = state.curves.map(c => ({
+      label: c.name,
+      data: validPts(c),
+      borderColor: c.color,
+      backgroundColor: c.color + '1f',
+      fill: true, tension: .18,
+      borderWidth: 2.5, pointRadius: 3.5, pointHoverRadius: 6,
+      pointBackgroundColor: c.color
+    }));
+    chart.update();
+  }
+  const hasData = state.curves.some(c => validPts(c).length >= 2);
+  $('#chartEmpty').classList.toggle('gone', hasData);
+  renderAreas();
+}
+let updT; const scheduleUpdate = () => { clearTimeout(updT); updT = setTimeout(updateChart, 140); };
+
+function renderAreas(){
+  const strip = $('#areaStrip'); strip.innerHTML = '';
+  state.curves.forEach(c => {
+    const pts = validPts(c);
+    const card = document.createElement('div');
+    card.className = 'area-card';
+    card.style.setProperty('--c', c.color);
+    card.innerHTML = `<div class="nm">${esc(c.name)}</div>
+      <div class="val">${pts.length >= 2 ? fmt(areaOf(c.points)) : '—'}</div>
+      <div class="u">площадь под кривой · точек: ${pts.length}</div>`;
+    strip.appendChild(card);
+  });
+}
+
+/* ================= кривые ================= */
+function newCurve(){
+  const c = { id: Math.random().toString(36).slice(2),
+              name: `Кривая ${state.curves.length + 1}`,
+              color: PALETTE[colorIdx++ % PALETTE.length],
+              points: [] };
+  state.curves.push(c);
+  state.active = c.id;
+  renderAll();
+}
+const activeCurve = () => state.curves.find(c => c.id === state.active) || null;
+
+function renderChips(){
+  const wrap = $('#curveChips'); wrap.innerHTML = '';
+  state.curves.forEach(c => {
+    const chip = document.createElement('div');
+    chip.className = 'curve-chip' + (c.id === state.active ? ' active' : '');
+    chip.tabIndex = 0;
+    chip.innerHTML = `<span class="cdot" style="background:${c.color}"></span><span class="cname">${esc(c.name)}</span><span class="cdel" title="Удалить кривую">✕</span>`;
+    chip.onclick = () => { state.active = c.id; renderAll(); };
+    chip.ondblclick = () => startRename(c, chip);
+    chip.querySelector('.cdel').onclick = e => {
+      e.stopPropagation();
+      if (confirm(`Удалить кривую «${c.name}»?`)) {
+        state.curves = state.curves.filter(x => x.id !== c.id);
+        if (state.active === c.id) state.active = state.curves[0]?.id || null;
+        renderAll();
+      }
+    };
+    wrap.appendChild(chip);
+  });
+}
+function startRename(c, chip){
+  const span = chip.querySelector('.cname');
+  const inp = document.createElement('input');
+  inp.className = 'rename'; inp.value = c.name;
+  span.replaceWith(inp); inp.focus(); inp.select();
+  const done = ok => { if (ok && inp.value.trim()) c.name = inp.value.trim(); renderAll(); };
+  inp.onclick = e => e.stopPropagation();
+  inp.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  inp.onblur = () => done(true);
+}
+$('#addCurveBtn').onclick = () => { newCurve(); $('#demoHint').style.display = 'none'; };
+
+/* ================= точки ================= */
+function renderPointEditor(){
+  const c = activeCurve(), box = $('#pointsBox');
+  box.innerHTML = '';
+  if (!c) {
+    $('#ptDot').style.background = 'transparent';
+    $('#ptName').textContent = 'Нет кривой — создайте новую';
+    $('#addPointBtn').disabled = true;
+    return;
+  }
+  $('#addPointBtn').disabled = false;
+  $('#ptDot').style.background = c.color;
+  $('#ptName').textContent = 'Точки · ' + c.name;
+  c.points.forEach((p, i) => box.appendChild(pointRow(c, i, p)));
+}
+function pointRow(c, i, p){
+  const row = document.createElement('div');
+  row.className = 'pt-row';
+  row.innerHTML = `<input type="number" step="any" placeholder="x" aria-label="X">
+                   <input type="number" step="any" placeholder="y" aria-label="Y">
+                   <button class="icon-btn" type="button" title="Удалить точку">×</button>`;
+  const [xi, yi] = row.querySelectorAll('input');
+  if (Number.isFinite(p.x)) xi.value = p.x;
+  if (Number.isFinite(p.y)) yi.value = p.y;
+  const upd = () => { c.points[i] = { x: parseFloat(xi.value), y: parseFloat(yi.value) }; scheduleUpdate(); };
+  xi.addEventListener('input', upd);
+  yi.addEventListener('input', upd);
+  row.querySelector('.icon-btn').onclick = () => { c.points.splice(i,1); renderPointEditor(); scheduleUpdate(); };
+  return row;
+}
+$('#addPointBtn').onclick = () => {
+  const c = activeCurve(); if (!c) return;
+  c.points.push({ x: NaN, y: NaN });
+  renderPointEditor();
+  const inputs = $$('#pointsBox .pt-row input');
+  inputs[inputs.length - 2]?.focus();
+};
+
+function renderAll(){ renderChips(); renderPointEditor(); updateChart(); }
+
+/* ================= пример данных ================= */
+function loadDemo(){
+  state.curves = []; colorIdx = 0;
+  const mk = (name, ys) => ({
+    id: Math.random().toString(36).slice(2), name,
+    color: PALETTE[colorIdx++ % PALETTE.length],
+    points: ys.map((y, i) => ({ x: i * 10, y }))
+  });
+  state.curves.push(mk('OD · правый глаз', [28.4, 27.1, 24.8, 21.6, 17.9, 13.4, 9.2]));
+  state.curves.push(mk('OS · левый глаз',  [27.6, 26.2, 23.5, 19.8, 15.6, 11.1, 7.4]));
+  state.active = state.curves[0].id;
+  $('#clientName').value = 'Демо-пациент';
+  $('#testName').value = 'Периметрия (пример)';
+  $('#demoHint').style.display = '';
+  renderAll();
+}
+$('#demoBtn').onclick = () => { loadDemo(); toast('Пример данных загружен', 'ok'); };
+
+/* ================= добавление проверки в отчёт ================= */
+$('#addTestBtn').onclick = () => {
+  const client = $('#clientName').value.trim();
+  const testName = $('#testName').value.trim();
+  if (!client)   return toast('Укажите имя клиента', 'error');
+  if (!testName) return toast('Укажите название проверки', 'error');
+  const curves = state.curves
+    .map(c => ({ name: c.name, color: c.color, points: validPts(c), area: areaOf(c.points) }))
+    .filter(c => c.points.length >= 2);
+  if (!curves.length) return toast('Нужна хотя бы одна кривая с двумя и более точками', 'error');
+  if (!chart) return toast('График недоступен — библиотеки не загрузились', 'error');
+  const { date, time } = nowParts();
+  state.tests.push({
+    date, time, client, testName, curves,
+    img: chart.toBase64Image('image/png', 1),
+    imgW: chart.canvas.width, imgH: chart.canvas.height
+  });
+  renderTestLog();
+  toast(`Проверка добавлена в отчёт (кривых: ${curves.length})`, 'ok');
+};
+
+function renderTestLog(){
+  const log = $('#testLog');
+  $('#testCount').textContent = state.tests.length;
+  if (!state.tests.length) {
+    log.innerHTML = '<div class="empty-log">Пока пусто. Заполните данные и нажмите «Добавить проверку в отчёт».</div>';
+    return;
+  }
+  log.innerHTML = '';
+  state.tests.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'trow';
+    const sum = t.curves.reduce((a,c) => a + Math.abs(c.area), 0);
+    row.innerHTML = `<span class="tnum">${i+1}</span>
+      <div class="tinfo"><b>${esc(t.client)}</b><span>${esc(t.testName)} · ${t.curves.length} кр. · ${t.date} ${t.time}</span></div>
+      <span class="tarea">Σ ${fmt(sum)}</span>
+      <button class="icon-btn" type="button" title="Убрать из отчёта">✕</button>`;
+    row.querySelector('.icon-btn').onclick = () => { state.tests.splice(i,1); renderTestLog(); };
+    log.appendChild(row);
+  });
+}
+
+$('#clearAllBtn').onclick = () => {
+  if (!confirm('Очистить кривые и поля формы? (отчёт справа сохранится)')) return;
+  state.curves = []; colorIdx = 0;
+  $('#clientName').value = ''; $('#testName').value = '';
+  $('#demoHint').style.display = 'none';
+  newCurve();
+};
+
+/* ================= формирование Excel (ExcelJS) ================= */
+async function buildWorkbook(){
+  if (typeof ExcelJS === 'undefined') throw new Error('Не загрузилась библиотека ExcelJS — выполните npm install или проверьте сеть');
+  const thin = { style:'thin', color:{ argb:'FFB9C4BE' } };
+  const B = { top:thin, left:thin, bottom:thin, right:thin };
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'ОПТОГРАФ'; wb.created = new Date();
+  const ws = wb.addWorksheet('Проверки зрения');
+  ws.views = [{ state:'frozen', ySplit:1 }];
+  ws.columns = [ {width:12},{width:10},{width:26},{width:28},{width:18},{width:16},{width:2},{width:70} ];
+
+  const header = ws.getRow(1);
+  ['Дата','Время','Имя клиента','Название проверки','Кривая','Площадь','','График'].forEach((v,i) => {
+    const cell = header.getCell(i+1);
+    cell.value = v;
+    cell.font = { bold:true, color:{ argb:'FFF6F3E8' }, size:11 };
+    cell.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FF0F5140' } };
+    cell.alignment = { vertical:'middle', horizontal:'center' };
+    cell.border = B;
+  });
+  header.height = 22;
+
+  let r = 2;
+  for (const t of state.tests){
+    const start = r;
+    for (const c of t.curves){
+      const row = ws.getRow(r);
+      row.getCell(1).value = t.date;
+      row.getCell(2).value = t.time;
+      row.getCell(3).value = t.client;
+      row.getCell(4).value = t.testName;
+      row.getCell(5).value = c.name;
+      row.getCell(6).value = Number(c.area.toFixed(3));
+      row.getCell(6).numFmt = '0.000';
+      for (let i = 1; i <= 6; i++){
+        const cell = row.getCell(i);
+        cell.border = B;
+        cell.alignment = { vertical:'middle', horizontal:(i<=2||i===6)?'center':'left', wrapText:true };
+      }
+      r++;
+    }
+    if (t.curves.length > 1){
+      for (let col = 1; col <= 4; col++){
+        ws.mergeCells(start, col, r-1, col);
+        ws.getCell(start, col).alignment = { vertical:'middle', horizontal: col<=2 ? 'center':'left', wrapText:true };
+      }
+    }
+    // изображение графика
+    const id = wb.addImage({ base64: t.img.split(',')[1], extension:'png' });
+    const wPx = 470, hPx = Math.max(140, Math.round(wPx * t.imgH / t.imgW));
+    ws.addImage(id, { tl: { col:7, row:start-1 }, ext: { width:wPx, height:hPx } });
+    const perRow = Math.max(18, (hPx * 0.75) / (r - start));
+    for (let rr = start; rr < r; rr++) ws.getRow(rr).height = perRow;
+  }
+  return wb;
+}
+
+function fileName(){
+  const { date, time } = nowParts();
+  return `zrenie_${date.split('.').reverse().join('-')}_${time.replaceAll(':','-')}.xlsx`;
+}
+function triggerDownload(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function makeBlob(){
+  const wb = await buildWorkbook();
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+$('#downloadBtn').onclick = async () => {
+  if (!state.tests.length) return toast('Сначала добавьте хотя бы одну проверку', 'error');
+  try {
+    const blob = await makeBlob();
+    triggerDownload(blob, fileName());
+    toast('Файл скачан', 'ok');
+  } catch (e) { toast(e.message, 'error'); }
+};
+
+$('#exportBtn').onclick = async () => {
+  if (!state.tests.length) return toast('Сначала добавьте хотя бы одну проверку', 'error');
+  const btn = $('#exportBtn');
+  btn.disabled = true; const old = btn.textContent; btn.textContent = 'Формирование…';
+  try {
+    const blob = await makeBlob();
+    const fname = fileName();
+    const fd = new FormData();
+    fd.append('file', blob, fname);
+    fd.append('info', `проверок: ${state.tests.length}`);
+    btn.textContent = 'Отправка на сервер…';
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + TOKEN },
+      body: fd
+    });
+    const j = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      TOKEN = null; sessionStorage.removeItem('zgToken');
+      $('#loginOverlay').classList.remove('hidden');
+      throw new Error('Сессия истекла — войдите снова');
+    }
+    if (!res.ok) throw new Error(j.error || 'Ошибка сервера');
+    toast(`Отправлено на сервер: ${j.filename}`, 'ok');
+    state.tests = []; renderTestLog();
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+};
+
+/* ================= старт ================= */
+initChart();
+loadDemo();
+})();
+</script>
+</body>
+</html>
